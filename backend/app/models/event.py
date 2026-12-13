@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -13,7 +13,7 @@ from sqlalchemy import (
     String,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, SoftDeleteMixin, TimestampMixin, UUIDPrimaryKeyMixin
@@ -56,6 +56,18 @@ class Event(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     )
     ticket_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     seats_available: Mapped[int] = mapped_column(Integer, nullable=False)
+    cancellation_policy: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: {
+            "no_refund": False,
+            "rules": [{"hours_before": 0, "refund_percentage": 100}],
+        },
+        server_default=text(
+            '\'{"no_refund": false, "rules": '
+            '[{"hours_before": 0, "refund_percentage": 100}]}\'::jsonb'
+        ),
+    )
 
     sections: Mapped[list["EventSection"]] = relationship(
         back_populates="event",
@@ -92,6 +104,7 @@ class EventSection(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     ticket_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     seats_available: Mapped[int] = mapped_column(Integer, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")

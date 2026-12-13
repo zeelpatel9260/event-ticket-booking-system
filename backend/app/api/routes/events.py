@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy.orm import Session
@@ -12,10 +12,12 @@ from app.models.booking import Booking
 from app.models.event import Event
 from app.models.user import User
 from app.schemas.booking import (
+    AdminCancelBookingRequest,
     BookingOut,
     BookTicketsRequest,
     BulkCancelRequest,
     BulkCancelResponse,
+    RefundPreviewOut,
 )
 from app.schemas.event import AddSeatsRequest, EventCreate, EventOut, EventUpdate
 from app.services.booking_service import BookingService
@@ -109,6 +111,57 @@ def cancel_all_bookings(
 ) -> BulkCancelResponse:
     reason = payload.reason if payload and payload.reason else "event_cancelled_by_admin"
     return BookingService.cancel_all_bookings_for_event(db, event_id, reason, gateway)
+
+
+@router.get("/{event_id}/bookings", response_model=list[BookingOut])
+def list_event_bookings(
+    event_id: uuid.UUID,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[Booking]:
+    return BookingService.list_event_bookings_for_admin(db, event_id)
+
+
+@router.get(
+    "/{event_id}/bookings/{booking_id}/refund-preview",
+    response_model=RefundPreviewOut,
+)
+def preview_event_booking_refund(
+    event_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    refund_mode: Annotated[Literal["policy", "full"], Query()] = "policy",
+    requested_at: Annotated[datetime | None, Query()] = None,
+) -> RefundPreviewOut:
+    return BookingService.preview_refund(
+        db,
+        booking_id=booking_id,
+        event_id=event_id,
+        refund_mode=refund_mode,
+        requested_at=requested_at,
+    )
+
+
+@router.post(
+    "/{event_id}/bookings/{booking_id}/cancel-refund",
+    response_model=BookingOut,
+)
+def admin_cancel_event_booking_refund(
+    event_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    payload: AdminCancelBookingRequest,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    gateway: Annotated[PaymentGateway, Depends(get_payment_gateway)],
+) -> Booking:
+    return BookingService.admin_cancel_booking_with_refund(
+        db,
+        event_id=event_id,
+        booking_id=booking_id,
+        payload=payload,
+        gateway=gateway,
+    )
 
 
 @router.delete("/{event_id}")

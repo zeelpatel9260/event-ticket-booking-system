@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 
 class BookingItemRequest(BaseModel):
@@ -14,10 +15,18 @@ class BookTicketsRequest(BaseModel):
     tickets: StrictInt | None = Field(default=None, ge=1)
     section_id: uuid.UUID | None = None
     items: list[BookingItemRequest] | None = None
+    accepted_cancellation_policy: bool = True
 
     razorpay_order_id: str | None = None
     razorpay_payment_id: str | None = None
     razorpay_signature: str | None = None
+
+    @field_validator("accepted_cancellation_policy")
+    @classmethod
+    def must_accept_policy(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("You must confirm the event cancellation policy before booking.")
+        return value
 
     @model_validator(mode="after")
     def validate_selection(self) -> "BookTicketsRequest":
@@ -47,6 +56,14 @@ class BookingItemOut(BaseModel):
     subtotal_price: Decimal
 
 
+class BookingUserSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    email: str
+
+
 class BookingEventSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -57,6 +74,7 @@ class BookingEventSummary(BaseModel):
     category: str
     event_datetime: datetime
     currency: str
+    cancellation_policy: dict[str, Any] | None = None
 
 
 class BookingPaymentSummary(BaseModel):
@@ -89,9 +107,29 @@ class BookingOut(BaseModel):
     refund_status: str
     refund_amount: Decimal
     refund_initiated_at: datetime | None = None
+    cancellation_policy_snapshot: dict[str, Any] | None = None
+    policy_accepted_at: datetime | None = None
     items: list[BookingItemOut] = []
     event: BookingEventSummary | None = None
     payment: BookingPaymentSummary | None = None
+    user: BookingUserSummary | None = None
+
+
+class RefundPreviewOut(BaseModel):
+    booking_id: uuid.UUID
+    total_paid: Decimal
+    refund_percentage: int
+    refund_amount: Decimal
+    currency: str = "INR"
+    hours_before_event: float
+    applied_rule: str
+    refund_mode: Literal["policy", "full"]
+
+
+class AdminCancelBookingRequest(BaseModel):
+    refund_mode: Literal["policy", "full"] = "policy"
+    requested_at: datetime | None = None
+    reason: str | None = Field(default="cancelled_by_admin", max_length=255)
 
 
 class BulkCancelRequest(BaseModel):

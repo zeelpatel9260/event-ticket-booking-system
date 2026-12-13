@@ -73,6 +73,9 @@ class Payment(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
         Numeric(10, 2), nullable=False, default=Decimal("0.00"), server_default="0.00"
     )
     refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    policy_accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     user: Mapped["User"] = relationship(back_populates="payments")
     event: Mapped["Event"] = relationship(back_populates="payments")

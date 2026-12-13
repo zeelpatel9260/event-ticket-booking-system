@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 class EventSectionIn(BaseModel):
     id: uuid.UUID | None = None
     name: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
     ticket_price: Decimal = Field(ge=Decimal("0.00"), max_digits=10, decimal_places=2)
     seats_available: StrictInt = Field(ge=0)
     sort_order: StrictInt = Field(default=0, ge=0)
@@ -20,15 +21,56 @@ class EventSectionIn(BaseModel):
             raise ValueError("Section name cannot be empty.")
         return cleaned
 
+    @field_validator("description")
+    @classmethod
+    def clean_section_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
 
 class EventSectionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     name: str
+    description: str | None = None
     ticket_price: Decimal
     seats_available: int
     sort_order: int
+
+
+class CancellationRuleSchema(BaseModel):
+    hours_before: StrictInt = Field(ge=0, le=8760)
+    refund_percentage: StrictInt = Field(ge=0, le=100)
+
+
+class CancellationPolicySchema(BaseModel):
+    no_refund: bool = False
+    rules: list[CancellationRuleSchema] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "CancellationPolicySchema":
+        if self.no_refund:
+            self.rules = []
+            return self
+        seen_hours: set[int] = set()
+        for rule in self.rules:
+            if rule.hours_before in seen_hours:
+                raise ValueError(
+                    f"Duplicate hours_before '{rule.hours_before}' in cancellation policy."
+                )
+            seen_hours.add(rule.hours_before)
+        self.rules = sorted(self.rules, key=lambda r: r.hours_before, reverse=True)
+        return self
+
+
+def default_cancellation_policy() -> dict:
+    return {
+        "no_refund": False,
+        "rules": [{"hours_before": 0, "refund_percentage": 100}],
+    }
 
 
 class EventCreate(BaseModel):
@@ -42,6 +84,8 @@ class EventCreate(BaseModel):
     )
     seats_available: StrictInt | None = Field(default=None, ge=0)
     sections: list[EventSectionIn] | None = None
+    cancellation_policy: CancellationPolicySchema | None = None
+    cancellation_policy: CancellationPolicySchema | None = None
 
     @field_validator("event_code", "name", "venue", "category")
     @classmethod
@@ -81,6 +125,7 @@ class EventUpdate(BaseModel):
     )
     seats_available: StrictInt | None = Field(default=None, ge=0)
     sections: list[EventSectionIn] | None = None
+    cancellation_policy: CancellationPolicySchema | None = None
 
     @field_validator("event_code", "name", "venue", "category")
     @classmethod
@@ -123,6 +168,9 @@ class EventOut(BaseModel):
     currency: str
     ticket_price: Decimal
     seats_available: int
+    cancellation_policy: CancellationPolicySchema = Field(
+        default_factory=lambda: CancellationPolicySchema(**default_cancellation_policy())
+    )
     sections: list[EventSectionOut] = []
     created_at: datetime
     updated_at: datetime

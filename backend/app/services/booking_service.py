@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -19,13 +20,70 @@ from app.models.user import User
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.payment_repository import PaymentRepository
-from app.schemas.booking import BookingItemRequest, BookTicketsRequest, BulkCancelResponse
+from app.schemas.booking import (
+    AdminCancelBookingRequest,
+    BookingItemRequest,
+    BookTicketsRequest,
+    BulkCancelResponse,
+    RefundPreviewOut,
+)
+from app.schemas.event import default_cancellation_policy
 from app.schemas.payment import (
     CreateOrderRequest,
     CreateOrderResponse,
     VerifyPaymentAndBookRequest,
 )
 from app.services.payment_gateway import PaymentGateway, to_paise
+
+
+def _normalize_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def evaluate_refund_policy(
+    *,
+    policy: dict[str, Any] | None,
+    total_price: Decimal,
+    event_datetime: datetime,
+    reference_time: datetime,
+    refund_mode: str = "policy",
+) -> tuple[int, Decimal, float, str]:
+    """Return (refund_percentage, refund_amount_inr, hours_before_event, rule_summary)."""
+    evt_utc = _normalize_utc(event_datetime)
+    ref_utc = _normalize_utc(reference_time)
+    hours_before = round((evt_utc - ref_utc).total_seconds() / 3600.0, 2)
+
+    if refund_mode == "full":
+        return 100, total_price, hours_before, "Admin full refund (100%)"
+
+    effective = policy or default_cancellation_policy()
+    if effective.get("no_refund"):
+        return 0, Decimal("0.00"), hours_before, "No refund policy once booked"
+
+    rules = effective.get("rules") or []
+    matching = [
+        rule for rule in rules if hours_before >= float(rule.get("hours_before", 0))
+    ]
+    if not matching:
+        return (
+            0,
+            Decimal("0.00"),
+            hours_before,
+            "Past cancellation refund deadline (0%)",
+        )
+
+    best_rule = max(matching, key=lambda r: int(r.get("refund_percentage", 0)))
+    pct = int(best_rule["refund_percentage"])
+    req_hours = int(best_rule["hours_before"])
+    amount = (total_price * Decimal(pct) / Decimal(100)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    label = (
+        f"{pct}% refund ({req_hours}+ hrs before event)"
+        if req_hours > 0
+        else f"{pct}% refund before event start"
+    )
+    return pct, amount, hours_before, label
 
 
 def _resolve_requested_items(
@@ -92,8 +150,9 @@ def _apply_cancellation_and_refund(
     reason: str,
     gateway: PaymentGateway,
     now: datetime,
+    refund_amount: Decimal,
 ) -> None:
-    """Restore seats, mark booking cancelled, and trigger Razorpay refund if paid."""
+    """Restore seats, mark booking cancelled, and trigger Razorpay refund when amount > 0."""
     for item in booking.items:
         sec = sections_by_id.get(item.section_id)
         if sec is not None:
@@ -101,26 +160,31 @@ def _apply_cancellation_and_refund(
 
     event.seats_available = sum(sec.seats_available for sec in sections_by_id.values())
 
-    if payment is not None and payment.razorpay_payment_id:
-        refund_paise = to_paise(booking.total_price)
-        refund_resp = gateway.refund_payment(
-            payment_id=payment.razorpay_payment_id,
-            amount_paise=refund_paise,
-            notes={"booking_id": str(booking.id), "reason": reason},
-        )
-        payment.razorpay_refund_id = refund_resp.get("id")
-        payment.refund_amount = booking.total_price
-        payment.refunded_at = now
-        payment.status = (
-            "refunded" if refund_resp.get("status") == "processed" else "refund_initiated"
-        )
+    if refund_amount > Decimal("0.00"):
+        if payment is not None and payment.razorpay_payment_id:
+            refund_paise = to_paise(refund_amount)
+            refund_resp = gateway.refund_payment(
+                payment_id=payment.razorpay_payment_id,
+                amount_paise=refund_paise,
+                notes={"booking_id": str(booking.id), "reason": reason},
+            )
+            payment.razorpay_refund_id = refund_resp.get("id")
+            payment.refund_amount = refund_amount
+            payment.refunded_at = now
+            payment.status = (
+                "refunded" if refund_resp.get("status") == "processed" else "refund_initiated"
+            )
+        booking.refund_status = "initiated"
+        booking.refund_amount = refund_amount
+        booking.refund_initiated_at = now
+    else:
+        booking.refund_status = "none"
+        booking.refund_amount = Decimal("0.00")
+        booking.refund_initiated_at = None
 
     booking.status = "cancelled"
     booking.cancelled_at = now
     booking.cancellation_reason = reason
-    booking.refund_status = "initiated"
-    booking.refund_amount = booking.total_price
-    booking.refund_initiated_at = now
 
 
 class BookingService:
@@ -144,7 +208,8 @@ class BookingService:
             section_id=payload.section_id,
             items=payload.items,
         )
-        _ensure_upcoming_and_seats(event, resolved, datetime.now(UTC))
+        now = datetime.now(UTC)
+        _ensure_upcoming_and_seats(event, resolved, now)
 
         total_amount = sum(
             (sec.ticket_price * qty for sec, qty in resolved),
@@ -177,6 +242,7 @@ class BookingService:
             razorpay_order_id=rzp_order["id"],
             items_snapshot=snapshot,
             status="created",
+            policy_accepted_at=now,
         )
         db.add(payment)
         db.commit()
@@ -233,7 +299,7 @@ class BookingService:
             for item in payment.items_snapshot
         ]
 
-        booking = BookingService._confirm_booking(
+        return BookingService._confirm_booking(
             db=db,
             user=user,
             event_id=payment.event_id,
@@ -243,8 +309,8 @@ class BookingService:
             payment=payment,
             razorpay_payment_id=payload.razorpay_payment_id,
             razorpay_signature=payload.razorpay_signature,
+            policy_accepted_at=payment.policy_accepted_at or datetime.now(UTC),
         )
-        return booking
 
     @staticmethod
     def book_event(
@@ -293,6 +359,7 @@ class BookingService:
             tickets=payload.tickets,
             section_id=payload.section_id,
             items=payload.items,
+            policy_accepted_at=datetime.now(UTC),
         )
 
     @staticmethod
@@ -307,6 +374,7 @@ class BookingService:
         payment: Payment | None = None,
         razorpay_payment_id: str | None = None,
         razorpay_signature: str | None = None,
+        policy_accepted_at: datetime | None = None,
     ) -> Booking:
         event = EventRepository.get_by_id(db, event_id, for_update=True)
         if event is None:
@@ -319,7 +387,8 @@ class BookingService:
             section_id=section_id,
             items=items,
         )
-        _ensure_upcoming_and_seats(event, resolved, datetime.now(UTC))
+        now = datetime.now(UTC)
+        _ensure_upcoming_and_seats(event, resolved, now)
 
         total_tickets = sum(qty for _, qty in resolved)
         total_price = sum(
@@ -346,6 +415,8 @@ class BookingService:
             status="confirmed",
             refund_status="none",
             refund_amount=Decimal("0.00"),
+            cancellation_policy_snapshot=event.cancellation_policy,
+            policy_accepted_at=policy_accepted_at or now,
         )
         db.add(booking)
         db.flush()
@@ -377,6 +448,57 @@ class BookingService:
         return PaymentRepository.list_for_user(db, user.id)
 
     @staticmethod
+    def list_event_bookings_for_admin(db: Session, event_id: uuid.UUID) -> list[Booking]:
+        event = EventRepository.get_by_id(db, event_id)
+        if event is None:
+            raise NotFoundError("Event not found.")
+        return BookingRepository.list_all_for_event(db, event.id)
+
+    @staticmethod
+    def preview_refund(
+        db: Session,
+        *,
+        booking_id: uuid.UUID,
+        event_id: uuid.UUID | None = None,
+        actor_user: User | None = None,
+        refund_mode: str = "policy",
+        requested_at: datetime | None = None,
+    ) -> RefundPreviewOut:
+        booking = BookingRepository.get_by_id(db, booking_id)
+        if booking is None:
+            raise NotFoundError("Booking not found.")
+        if event_id is not None and booking.event_id != event_id:
+            raise NotFoundError("Booking does not belong to this event.")
+        if actor_user is not None and booking.user_id != actor_user.id:
+            raise ForbiddenError("You can only preview refunds for your own bookings.")
+
+        event = booking.event or EventRepository.get_by_id(db, booking.event_id)
+        if event is None:
+            raise NotFoundError("Associated event not found.")
+
+        ref_time = _normalize_utc(requested_at) if requested_at is not None else datetime.now(UTC)
+        if requested_at is not None and ref_time < _normalize_utc(booking.booked_at):
+            raise ValidationError("Request time cannot be earlier than the booking time.")
+
+        pct, amount, hours_before, rule_label = evaluate_refund_policy(
+            policy=booking.cancellation_policy_snapshot or event.cancellation_policy,
+            total_price=booking.total_price,
+            event_datetime=event.event_datetime,
+            reference_time=ref_time,
+            refund_mode=refund_mode,
+        )
+        return RefundPreviewOut(
+            booking_id=booking.id,
+            total_paid=booking.total_price,
+            refund_percentage=pct,
+            refund_amount=amount,
+            currency=booking.currency,
+            hours_before_event=hours_before,
+            applied_rule=rule_label,
+            refund_mode="full" if refund_mode == "full" else "policy",
+        )
+
+    @staticmethod
     def cancel_booking(
         db: Session,
         user: User,
@@ -399,6 +521,14 @@ class BookingService:
         if event.event_datetime <= now:
             raise ValidationError("Cannot cancel a booking after the event has started.")
 
+        _, refund_amount, _, _ = evaluate_refund_policy(
+            policy=booking.cancellation_policy_snapshot or event.cancellation_policy,
+            total_price=booking.total_price,
+            event_datetime=event.event_datetime,
+            reference_time=now,
+            refund_mode="policy",
+        )
+
         sections = EventRepository.get_active_sections_for_event(db, event.id, for_update=True)
         sections_by_id = {sec.id: sec for sec in sections}
         payment = (
@@ -415,6 +545,66 @@ class BookingService:
             reason="cancelled_by_user",
             gateway=gateway,
             now=now,
+            refund_amount=refund_amount,
+        )
+
+        db.commit()
+        db.expire_all()
+        refreshed = BookingRepository.get_by_id(db, booking.id)
+        assert refreshed is not None
+        return refreshed
+
+    @staticmethod
+    def admin_cancel_booking_with_refund(
+        db: Session,
+        *,
+        event_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        payload: AdminCancelBookingRequest,
+        gateway: PaymentGateway,
+    ) -> Booking:
+        booking = BookingRepository.get_by_id(db, booking_id, for_update=True)
+        if booking is None or booking.event_id != event_id:
+            raise NotFoundError("Booking not found for this event.")
+        if booking.status == "cancelled":
+            raise ConflictError("This booking has already been cancelled.")
+
+        event = EventRepository.get_by_id(db, event_id, for_update=True)
+        if event is None:
+            raise NotFoundError("Event not found.")
+
+        now = datetime.now(UTC)
+        ref_time = (
+            _normalize_utc(payload.requested_at) if payload.requested_at is not None else now
+        )
+        if payload.requested_at is not None and ref_time < _normalize_utc(booking.booked_at):
+            raise ValidationError("Request time cannot be earlier than the booking time.")
+
+        _, refund_amount, _, _ = evaluate_refund_policy(
+            policy=booking.cancellation_policy_snapshot or event.cancellation_policy,
+            total_price=booking.total_price,
+            event_datetime=event.event_datetime,
+            reference_time=ref_time,
+            refund_mode=payload.refund_mode,
+        )
+
+        sections = EventRepository.get_active_sections_for_event(db, event.id, for_update=True)
+        sections_by_id = {sec.id: sec for sec in sections}
+        payment = (
+            PaymentRepository.get_by_id(db, booking.payment_id, for_update=True)
+            if booking.payment_id is not None
+            else None
+        )
+
+        _apply_cancellation_and_refund(
+            booking=booking,
+            event=event,
+            sections_by_id=sections_by_id,
+            payment=payment,
+            reason=payload.reason or "cancelled_by_admin",
+            gateway=gateway,
+            now=now,
+            refund_amount=refund_amount,
         )
 
         db.commit()
@@ -460,6 +650,7 @@ class BookingService:
                 reason=reason,
                 gateway=gateway,
                 now=now,
+                refund_amount=booking.total_price,
             )
             cancelled_count += 1
             tickets_restored += booking.tickets

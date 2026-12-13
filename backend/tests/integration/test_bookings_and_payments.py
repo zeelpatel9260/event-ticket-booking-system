@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.config import settings
-from app.models.event import Event
+from app.models.event import Event, EventSection
 from tests.factories import future_iso, login_seeded_admin, past_iso, register_and_login_user
 
 
@@ -202,19 +202,29 @@ def test_direct_book_endpoint_enforces_razorpay_or_pdf_mode_and_seat_rules(
         headers=admin_headers,
     ).json()
 
-    past = client.post(
-        "/api/events",
-        json={
-            "event_code": "DIR-PAST",
-            "name": "Past Play",
-            "venue": "Prithvi Theatre",
-            "category": "theatre",
-            "event_datetime": past_iso(days=1),
-            "ticket_price": "600.00",
-            "seats_available": 5,
-        },
-        headers=admin_headers,
-    ).json()
+    past_event = Event(
+        event_code="DIR-PAST",
+        name="Past Play",
+        venue="Prithvi Theatre",
+        category="theatre",
+        event_datetime=datetime.fromisoformat(past_iso(days=1)),
+        currency="INR",
+        ticket_price=Decimal("600.00"),
+        seats_available=5,
+    )
+    db_session.add(past_event)
+    db_session.flush()
+    db_session.add(
+        EventSection(
+            event_id=past_event.id,
+            name="General Admission",
+            ticket_price=Decimal("600.00"),
+            seats_available=5,
+            sort_order=0,
+        )
+    )
+    db_session.commit()
+    past = {"id": str(past_event.id)}
 
     # In Razorpay-required mode, missing payment proof returns 402
     monkeypatch.setattr(settings, "REQUIRE_RAZORPAY_FOR_BOOKING", True)

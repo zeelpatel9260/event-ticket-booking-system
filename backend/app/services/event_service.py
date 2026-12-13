@@ -7,7 +7,13 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.event import Event, EventSection
 from app.repositories.event_repository import EventRepository
-from app.schemas.event import AddSeatsRequest, EventCreate, EventSectionIn, EventUpdate
+from app.schemas.event import (
+    AddSeatsRequest,
+    EventCreate,
+    EventSectionIn,
+    EventUpdate,
+    default_cancellation_policy,
+)
 
 
 def _sync_event_aggregates(event: Event, active_sections: list[EventSection]) -> None:
@@ -16,11 +22,20 @@ def _sync_event_aggregates(event: Event, active_sections: list[EventSection]) ->
     event.seats_available = sum(sec.seats_available for sec in active_sections)
 
 
+def _ensure_future_datetime(dt: datetime) -> datetime:
+    """Normalize naive datetimes to UTC and reject past event schedules."""
+    normalized = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+    if normalized <= datetime.now(UTC):
+        raise ValidationError("Event date and time must be in the future.")
+    return normalized
+
+
 class EventService:
     """Business logic for multi-section INR events."""
 
     @staticmethod
     def create_event(db: Session, payload: EventCreate) -> Event:
+        event_dt = _ensure_future_datetime(payload.event_datetime)
         if EventRepository.get_by_event_code(db, payload.event_code) is not None:
             raise ConflictError(f"Event code '{payload.event_code}' already exists.")
 
@@ -38,15 +53,22 @@ class EventService:
                 )
             ]
 
+        policy_data = (
+            payload.cancellation_policy.model_dump()
+            if payload.cancellation_policy is not None
+            else default_cancellation_policy()
+        )
+
         event = Event(
             event_code=payload.event_code,
             name=payload.name,
             venue=payload.venue,
             category=payload.category.lower(),
-            event_datetime=payload.event_datetime,
+            event_datetime=event_dt,
             currency="INR",
             ticket_price=min(s.ticket_price for s in section_inputs),
             seats_available=sum(s.seats_available for s in section_inputs),
+            cancellation_policy=policy_data,
         )
         db.add(event)
         db.flush()
@@ -56,6 +78,7 @@ class EventService:
                 EventSection(
                     event_id=event.id,
                     name=sec.name,
+                    description=sec.description,
                     ticket_price=sec.ticket_price,
                     seats_available=sec.seats_available,
                     sort_order=(
@@ -118,7 +141,9 @@ class EventService:
         if payload.category is not None:
             event.category = payload.category.lower()
         if payload.event_datetime is not None:
-            event.event_datetime = payload.event_datetime
+            event.event_datetime = _ensure_future_datetime(payload.event_datetime)
+        if payload.cancellation_policy is not None:
+            event.cancellation_policy = payload.cancellation_policy.model_dump()
 
         active_sections = EventRepository.get_active_sections_for_event(
             db, event.id, for_update=True
@@ -160,6 +185,7 @@ class EventService:
             if inc.id is not None and inc.id in by_id:
                 sec = by_id[inc.id]
                 sec.name = inc.name
+                sec.description = inc.description
                 sec.ticket_price = inc.ticket_price
                 sec.seats_available = inc.seats_available
                 sec.sort_order = inc.sort_order if "sort_order" in inc.model_fields_set else idx
@@ -169,6 +195,7 @@ class EventService:
                 new_sec = EventSection(
                     event_id=event.id,
                     name=inc.name,
+                    description=inc.description,
                     ticket_price=inc.ticket_price,
                     seats_available=inc.seats_available,
                     sort_order=inc.sort_order if "sort_order" in inc.model_fields_set else idx,

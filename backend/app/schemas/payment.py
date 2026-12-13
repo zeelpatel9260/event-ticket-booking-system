@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from app.schemas.booking import BookingItemRequest
 
@@ -12,6 +12,14 @@ class CreateOrderRequest(BaseModel):
     tickets: StrictInt | None = Field(default=None, ge=1)
     section_id: uuid.UUID | None = None
     items: list[BookingItemRequest] | None = None
+    accepted_cancellation_policy: bool = True
+
+    @field_validator("accepted_cancellation_policy")
+    @classmethod
+    def must_accept_policy(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("You must confirm the event cancellation policy before booking.")
+        return value
 
     @model_validator(mode="after")
     def validate_selection(self) -> "CreateOrderRequest":

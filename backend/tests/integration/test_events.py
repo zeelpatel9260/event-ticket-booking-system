@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.models.event import Event
+from app.models.event import Event, EventSection
 from tests.factories import future_iso, login_seeded_admin, past_iso, register_and_login_user
 
 
@@ -45,18 +45,21 @@ def test_admin_creates_single_and_multi_section_events_and_non_admin_forbidden(
         "sections": [
             {
                 "name": "VIP Lounge",
+                "description": "Front-stage access with complimentary refreshments",
                 "ticket_price": "4999.00",
                 "seats_available": 40,
                 "sort_order": 0,
             },
             {
                 "name": "Gold Stand",
+                "description": "Elevated seating with clear central view",
                 "ticket_price": "2499.00",
                 "seats_available": 100,
                 "sort_order": 1,
             },
             {
                 "name": "Silver Zone",
+                "description": "Standard standing arena entry",
                 "ticket_price": "999.00",
                 "seats_available": 200,
                 "sort_order": 2,
@@ -69,6 +72,10 @@ def test_admin_creates_single_and_multi_section_events_and_non_admin_forbidden(
     assert Decimal(m_data["ticket_price"]) == Decimal("999.00")
     assert m_data["seats_available"] == 340
     assert len(m_data["sections"]) == 3
+    assert (
+        m_data["sections"][0]["description"]
+        == "Front-stage access with complimentary refreshments"
+    )
 
 
 @pytest.mark.integration
@@ -100,19 +107,28 @@ def test_list_upcoming_events_excludes_past_and_soft_deleted(client, db_session)
 
     assert client.get("/api/events").status_code == 401
 
-    client.post(
-        "/api/events",
-        json={
-            "event_code": "PAST-01",
-            "name": "Past Show",
-            "venue": "Pune",
-            "category": "concert",
-            "event_datetime": past_iso(days=2),
-            "ticket_price": "500.00",
-            "seats_available": 20,
-        },
-        headers=admin_headers,
+    past_event = Event(
+        event_code="PAST-01",
+        name="Past Show",
+        venue="Pune",
+        category="concert",
+        event_datetime=datetime.fromisoformat(past_iso(days=2)),
+        currency="INR",
+        ticket_price=Decimal("500.00"),
+        seats_available=20,
     )
+    db_session.add(past_event)
+    db_session.flush()
+    db_session.add(
+        EventSection(
+            event_id=past_event.id,
+            name="General Admission",
+            ticket_price=Decimal("500.00"),
+            seats_available=20,
+            sort_order=0,
+        )
+    )
+    db_session.commit()
     del_resp = client.post(
         "/api/events",
         json={
@@ -280,24 +296,26 @@ def test_admin_updates_event_and_add_seats(client, db_session):
     updated_silver = next(s for s in added.json()["sections"] if s["id"] == silver_id)
     assert updated_silver["seats_available"] == 125
 
-    # Update event details & section price
+    # Update event details, section description, & reorder sections
     updated = client.put(
         f"/api/events/{event_id}",
         json={
             "name": "Dil-Luminati Tour Delhi",
             "sections": [
                 {
-                    "id": event_data["sections"][0]["id"],
-                    "name": "Fan Pit",
-                    "ticket_price": "6499.00",
-                    "seats_available": 50,
+                    "id": silver_id,
+                    "name": "Silver",
+                    "description": "Upper deck seating",
+                    "ticket_price": "1799.00",
+                    "seats_available": 125,
                     "sort_order": 0,
                 },
                 {
-                    "id": silver_id,
-                    "name": "Silver",
-                    "ticket_price": "1799.00",
-                    "seats_available": 125,
+                    "id": event_data["sections"][0]["id"],
+                    "name": "Fan Pit",
+                    "description": "Standing zone right by stage",
+                    "ticket_price": "6499.00",
+                    "seats_available": 50,
                     "sort_order": 1,
                 },
             ],
@@ -308,3 +326,48 @@ def test_admin_updates_event_and_add_seats(client, db_session):
     assert updated.json()["name"] == "Dil-Luminati Tour Delhi"
     assert Decimal(updated.json()["ticket_price"]) == Decimal("1799.00")
     assert updated.json()["seats_available"] == 175
+    assert [s["name"] for s in updated.json()["sections"]] == ["Silver", "Fan Pit"]
+    assert updated.json()["sections"][0]["description"] == "Upper deck seating"
+
+
+@pytest.mark.integration
+def test_admin_cannot_create_or_update_event_with_past_datetime(client, db_session):
+    _, admin_headers = login_seeded_admin(client, db_session)
+
+    past_create = client.post(
+        "/api/events",
+        json={
+            "event_code": "NO-PAST-01",
+            "name": "Backdated Show",
+            "venue": "Mumbai",
+            "category": "concert",
+            "event_datetime": past_iso(days=1),
+            "ticket_price": "999.00",
+            "seats_available": 50,
+        },
+        headers=admin_headers,
+    )
+    assert past_create.status_code == 400
+
+    valid_create = client.post(
+        "/api/events",
+        json={
+            "event_code": "NO-PAST-02",
+            "name": "Upcoming Show",
+            "venue": "Mumbai",
+            "category": "concert",
+            "event_datetime": future_iso(days=5),
+            "ticket_price": "999.00",
+            "seats_available": 50,
+        },
+        headers=admin_headers,
+    )
+    assert valid_create.status_code == 201
+    event_id = valid_create.json()["id"]
+
+    past_update = client.put(
+        f"/api/events/{event_id}",
+        json={"event_datetime": past_iso(days=1)},
+        headers=admin_headers,
+    )
+    assert past_update.status_code == 400

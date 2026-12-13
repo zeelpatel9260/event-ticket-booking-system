@@ -23,6 +23,7 @@ class BookingRepository:
                 selectinload(Booking.items),
                 selectinload(Booking.event),
                 selectinload(Booking.payment),
+                selectinload(Booking.user),
             )
         )
         if for_update:
@@ -38,6 +39,22 @@ class BookingRepository:
                 selectinload(Booking.items),
                 selectinload(Booking.event),
                 selectinload(Booking.payment),
+                selectinload(Booking.user),
+            )
+            .order_by(Booking.booked_at.desc())
+        )
+        return list(db.scalars(stmt).all())
+
+    @staticmethod
+    def list_all_for_event(db: Session, event_id: uuid.UUID) -> list[Booking]:
+        stmt = (
+            select(Booking)
+            .where(Booking.event_id == event_id, Booking.deleted_at.is_(None))
+            .options(
+                selectinload(Booking.items),
+                selectinload(Booking.event),
+                selectinload(Booking.payment),
+                selectinload(Booking.user),
             )
             .order_by(Booking.booked_at.desc())
         )
