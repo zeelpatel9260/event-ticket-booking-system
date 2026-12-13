@@ -59,6 +59,7 @@ class Event(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
 
     sections: Mapped[list["EventSection"]] = relationship(
         back_populates="event",
+        primaryjoin="and_(Event.id == EventSection.event_id, EventSection.deleted_at.is_(None))",
         order_by="EventSection.sort_order",
     )
     bookings: Mapped[list["Booking"]] = relationship(back_populates="event")

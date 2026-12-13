@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.events import router as events_router
 from app.core.config import settings
 from app.core.exceptions import AppError
 
@@ -31,6 +32,7 @@ def create_app() -> FastAPI:
         return {"status": "ok", "currency": settings.DEFAULT_CURRENCY}
 
     application.include_router(auth_router)
+    application.include_router(events_router)
 
     return application
 
