@@ -1,0 +1,302 @@
+import { useEffect, useState } from "react";
+import {
+  Ban,
+  Edit3,
+  Plus,
+  PlusCircle,
+  Trash2,
+} from "lucide-react";
+import {
+  addEventSeats,
+  cancelAllEventBookings,
+  createEvent,
+  deleteEvent,
+  fetchUpcomingEvents,
+  searchEvents,
+  updateEvent,
+} from "../api/events";
+import AdminAddSeatsModal from "../components/AdminAddSeatsModal";
+import AdminEventFormModal from "../components/AdminEventFormModal";
+import ConfirmDialog from "../components/ConfirmDialog";
+import { formatDateTimeIST, formatEventPriceRange, formatINR } from "../utils/currency";
+
+export default function AdminEventsPage() {
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [banner, setBanner] = useState("");
+
+  const [formModalOpen, setFormModalOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState(null);
+  const [addSeatsTarget, setAddSeatsTarget] = useState(null);
+  const [bulkCancelTarget, setBulkCancelTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  async function loadEvents() {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await searchEvents({ include_past: true });
+      setEvents(data);
+    } catch {
+      try {
+        setEvents(await fetchUpcomingEvents());
+      } catch (err) {
+        setError(err?.message || "Failed to load events.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadEvents();
+  }, []);
+
+  async function handleSaveEvent(payload) {
+    if (editingEvent) {
+      await updateEvent(editingEvent.id, payload);
+      setBanner(`Updated event "${payload.name}".`);
+    } else {
+      await createEvent(payload);
+      setBanner(`Created event "${payload.name}".`);
+    }
+    setFormModalOpen(false);
+    setEditingEvent(null);
+    await loadEvents();
+  }
+
+  async function handleAddSeats(eventId, payload) {
+    await addEventSeats(eventId, payload);
+    setAddSeatsTarget(null);
+    setBanner(`Added ${payload.seats} seat(s) successfully.`);
+    await loadEvents();
+  }
+
+  async function confirmBulkCancel() {
+    if (!bulkCancelTarget) return;
+    setActionLoading(true);
+    setError("");
+    try {
+      const summary = await cancelAllEventBookings(bulkCancelTarget.id);
+      setBanner(
+        `Cancelled ${summary.cancelled_count} booking(s), restored ${summary.tickets_restored} seat(s), and initiated ${summary.refunds_initiated_count} Razorpay refund(s) totaling ${formatINR(summary.total_refund_amount)}.`
+      );
+      setBulkCancelTarget(null);
+      await loadEvents();
+    } catch (err) {
+      setError(err?.message || "Failed to cancel bookings.");
+      setBulkCancelTarget(null);
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function confirmDeleteEvent() {
+    if (!deleteTarget) return;
+    setActionLoading(true);
+    setError("");
+    try {
+      await deleteEvent(deleteTarget.id);
+      setBanner(`Soft-deleted event "${deleteTarget.name}".`);
+      setDeleteTarget(null);
+      await loadEvents();
+    } catch (err) {
+      setError(err?.message || "Cannot delete event.");
+      setDeleteTarget(null);
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Admin Event Studio</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Manage multi-section INR events, add seats, bulk-cancel with Razorpay refunds, or
+            soft-delete events.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingEvent(null);
+            setFormModalOpen(true);
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+        >
+          <Plus className="h-4 w-4" />
+          Create Event
+        </button>
+      </div>
+
+      {banner && (
+        <div className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {banner}
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="h-28 animate-pulse rounded-2xl bg-slate-200" />
+          ))}
+        </div>
+      ) : events.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+          <p className="font-semibold text-slate-700">No active events found</p>
+          <p className="mt-1 text-sm text-slate-500">
+            Click &quot;Create Event&quot; to publish your first event.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {events.map((ev) => (
+            <div
+              key={ev.id}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-700">
+                      {ev.event_code}
+                    </span>
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-700">
+                      {ev.category}
+                    </span>
+                  </div>
+                  <h3 className="mt-1.5 text-lg font-bold text-slate-900">{ev.name}</h3>
+                  <p className="text-sm text-slate-500">
+                    {ev.venue} • {formatDateTimeIST(ev.event_datetime)}
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <p className="text-sm font-bold text-slate-900">
+                    {formatEventPriceRange(ev)}
+                  </p>
+                  <p className="text-xs font-medium text-emerald-700">
+                    {ev.seats_available} total seats left
+                  </p>
+                </div>
+              </div>
+
+              {ev.sections?.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {ev.sections.map((sec) => (
+                    <span
+                      key={sec.id}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700"
+                    >
+                      <strong>{sec.name}</strong>: {formatINR(sec.ticket_price)} •{" "}
+                      {sec.seats_available} left
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingEvent(ev);
+                    setFormModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Edit
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAddSeatsTarget(ev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  <PlusCircle className="h-3.5 w-3.5" />
+                  Add Seats
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setBulkCancelTarget(ev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  Cancel All Bookings & Refund
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(ev)}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Event
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {formModalOpen && (
+        <AdminEventFormModal
+          initialEvent={editingEvent}
+          onClose={() => {
+            setFormModalOpen(false);
+            setEditingEvent(null);
+          }}
+          onSave={handleSaveEvent}
+        />
+      )}
+
+      {addSeatsTarget && (
+        <AdminAddSeatsModal
+          event={addSeatsTarget}
+          onClose={() => setAddSeatsTarget(null)}
+          onAdd={handleAddSeats}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(bulkCancelTarget)}
+        title="Cancel All Bookings & Initiate Refunds?"
+        message={
+          bulkCancelTarget
+            ? `This single-click action will cancel every confirmed booking for "${bulkCancelTarget.name}", restore all seats, and initiate Razorpay INR refunds for every paid booking.`
+            : ""
+        }
+        confirmLabel="Cancel All & Refund"
+        confirmVariant="warning"
+        loading={actionLoading}
+        onConfirm={confirmBulkCancel}
+        onCancel={() => setBulkCancelTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Soft-Delete Event?"
+        message={
+          deleteTarget
+            ? `Soft-delete "${deleteTarget.name}" (${deleteTarget.event_code})? Note: If any confirmed bookings remain, deletion will be blocked until you run "Cancel All Bookings & Refund".`
+            : ""
+        }
+        confirmLabel="Soft-Delete Event"
+        loading={actionLoading}
+        onConfirm={confirmDeleteEvent}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}
