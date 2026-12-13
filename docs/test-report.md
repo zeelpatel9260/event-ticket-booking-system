@@ -13,8 +13,8 @@
 
 **Results:**
 - **Ruff Lint:** `All checks passed!`
-- **Pytest:** `33 passed in 425.32s (0:07:05)` (0 warnings, 0 skipped)
-- **Overall Coverage:** `92%` (`1140` statements, `89` missed)
+- **Pytest:** `38 passed in 496.80s (0:08:16)` (0 warnings, 0 skipped)
+- **Overall Coverage:** `92%` (`1307` statements, `102` missed)
 
 | Test Suite | Scope | Result |
 |---|---|---|
@@ -24,10 +24,11 @@
 | `tests/unit/test_security.py` | Argon2 password hashing & JWT encode/decode/expiry | `3 passed` |
 | `tests/integration/test_models_and_seed.py` | Real Supabase constraints (`UNIQUE event_code`, `CHECK seats >= 0`, `CHECK currency = 'INR'`, `CHECK tickets >= 1`) & idempotent Admin seed | `3 passed` |
 | `tests/integration/test_auth.py` | `/api/auth/register`, `/api/auth/login`, `/api/auth/me`, soft-deleted user rejection, `require_admin` | `5 passed` |
-| `tests/integration/test_events.py` | Single & multi-section events CRUD, `409` duplicate `event_code`, upcoming listing, INR price/date/category/venue search, `add-seats` | `5 passed` |
+| `tests/integration/test_events.py` | Single & multi-section events CRUD, section descriptions & reordering, past-date rejection, `409` duplicate `event_code`, upcoming listing, INR price/date/category/venue search, `add-seats` | `6 passed` |
 | `tests/integration/test_bookings_and_payments.py` | Razorpay `create-order` & `verify-and-book`, price snapshot immutability, signature/replay/ownership guards, `402` payment guard vs PDF mode, user cancel + Razorpay refund + seat restoration | `5 passed` |
+| `tests/integration/test_cancellation_policies.py` | Per-event tiered & no-refund policies, booking policy acceptance, snapshot immutability, refund preview, user tiered/0% cancels, Admin event bookings view & full/policy/custom-time refund processing | `4 passed` |
 | `tests/integration/test_admin_bulk_cancel_and_soft_delete.py` | `409` delete guard with active bookings, single-click `cancel-all-bookings` + idempotent Razorpay refunds, soft delete (`deleted_at`) | `2 passed` |
 
 **Frontend Production Build:**
 - Command: `npm run build` (`vite v6.4.6` in `frontend/`)
-- Result: `✓ built in 10.03s` (`dist/index.html`, `dist/assets/index-4_iCL0DI.css`, `dist/assets/index-CIy7tdVY.js`)
+- Result: `✓ built in 9.77s` (`dist/index.html`, `dist/assets/index-DBlMSkbB.css`, `dist/assets/index-Bh9ORC5b.js`)

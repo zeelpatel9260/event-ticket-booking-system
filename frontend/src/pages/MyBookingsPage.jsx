@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Calendar, MapPin, Receipt, RefreshCw, Ticket, XCircle } from "lucide-react";
-import { cancelBooking, fetchMyBookings } from "../api/bookings";
+import { cancelBooking, fetchMyBookings, previewMyBookingRefund } from "../api/bookings";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatDateTimeIST, formatINR } from "../utils/currency";
 
@@ -9,6 +9,8 @@ export default function MyBookingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [refundPreview, setRefundPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
   async function loadBookings() {
@@ -28,6 +30,21 @@ export default function MyBookingsPage() {
     loadBookings();
   }, []);
 
+  async function openCancelDialog(booking) {
+    setCancelTarget(booking);
+    setRefundPreview(null);
+    setPreviewLoading(true);
+    try {
+      const preview = await previewMyBookingRefund(booking.id);
+      setRefundPreview(preview);
+    } catch (err) {
+      setError(err?.message || "Could not preview refund amount.");
+      setCancelTarget(null);
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
   async function confirmCancel() {
     if (!cancelTarget) return;
     setCancelling(true);
@@ -35,6 +52,7 @@ export default function MyBookingsPage() {
     try {
       await cancelBooking(cancelTarget.id);
       setCancelTarget(null);
+      setRefundPreview(null);
       await loadBookings();
     } catch (err) {
       setError(err?.message || "Could not cancel booking.");
@@ -44,13 +62,24 @@ export default function MyBookingsPage() {
     }
   }
 
+  const cancelMessage = (() => {
+    if (!cancelTarget) return "";
+    if (previewLoading) {
+      return `Calculating refund amount for "${cancelTarget.event?.name}"...`;
+    }
+    if (refundPreview) {
+      return `Cancelling ${cancelTarget.tickets} ticket(s) for "${cancelTarget.event?.name}". Total Paid: ${formatINR(refundPreview.total_paid)} • Applied Policy: ${refundPreview.applied_rule} • Amount to be Refunded: ${formatINR(refundPreview.refund_amount)}.`;
+    }
+    return `Are you sure you want to cancel ${cancelTarget.tickets} ticket(s) for "${cancelTarget.event?.name}"?`;
+  })();
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">My Bookings & Refunds</h1>
+          <h1 className="text-2xl font-bold text-slate-900">My Bookings &amp; Refunds</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Track your confirmed tickets, Razorpay receipts, and cancellation refunds in INR (₹).
+            Track your confirmed tickets, payment receipts, and cancellation refunds.
           </p>
         </div>
         <button
@@ -108,9 +137,9 @@ export default function MyBookingsPage() {
                       >
                         {b.status}
                       </span>
-                      {b.refund_status !== "none" && (
+                      {b.status === "cancelled" && (
                         <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                          Refund {b.refund_status}: {formatINR(b.refund_amount)}
+                          Refund {b.refund_status === "none" ? "₹0.00 (No Refund)" : `${b.refund_status}: ${formatINR(b.refund_amount)}`}
                         </span>
                       )}
                       <span className="font-mono text-xs text-slate-400">
@@ -182,11 +211,11 @@ export default function MyBookingsPage() {
                   {canCancel && (
                     <button
                       type="button"
-                      onClick={() => setCancelTarget(b)}
+                      onClick={() => openCancelDialog(b)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
                     >
                       <XCircle className="h-4 w-4" />
-                      Cancel Booking & Refund
+                      Cancel Booking &amp; Refund
                     </button>
                   )}
                 </div>
@@ -198,16 +227,19 @@ export default function MyBookingsPage() {
 
       <ConfirmDialog
         open={Boolean(cancelTarget)}
-        title="Cancel Booking & Initiate Refund?"
-        message={
-          cancelTarget
-            ? `Are you sure you want to cancel ${cancelTarget.tickets} ticket(s) for "${cancelTarget.event?.name}"? Seats will be released and a refund of ${formatINR(cancelTarget.total_price)} will be initiated via Razorpay.`
-            : ""
+        title="Confirm Booking Cancellation"
+        message={cancelMessage}
+        confirmLabel={
+          refundPreview
+            ? `Confirm Cancel (${formatINR(refundPreview.refund_amount)} Refund)`
+            : "Yes, Cancel Booking"
         }
-        confirmLabel="Yes, Cancel & Refund"
-        loading={cancelling}
+        loading={cancelling || previewLoading}
         onConfirm={confirmCancel}
-        onCancel={() => setCancelTarget(null)}
+        onCancel={() => {
+          setCancelTarget(null);
+          setRefundPreview(null);
+        }}
       />
     </div>
   );

@@ -29,9 +29,6 @@ export default function Navbar() {
             <span className="text-lg font-bold tracking-tight text-slate-900">
               TicketVerse
             </span>
-            <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-              INR ₹
-            </span>
           </div>
         </Link>
 

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { fetchUpcomingEvents, searchEvents } from "../api/events";
 import BookTicketsModal from "../components/BookTicketsModal";
@@ -20,12 +20,13 @@ const EMPTY_FILTERS = {
 export default function EventsDashboardPage() {
   const [events, setEvents] = useState([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [hasActiveFilters, setHasActiveFilters] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [bookingBanner, setBookingBanner] = useState(null);
 
-  async function loadAllUpcoming() {
+  const loadAllUpcoming = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -36,27 +37,23 @@ export default function EventsDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    loadAllUpcoming();
   }, []);
 
-  async function handleSearch() {
+  const runSearch = useCallback(async (activeFilters) => {
     setLoading(true);
     setError("");
     try {
       const query = {
-        name: filters.name,
-        venue: filters.venue,
-        category: filters.category,
-        min_price: filters.min_price,
-        max_price: filters.max_price,
-        start_date: filters.start_date
-          ? new Date(`${filters.start_date}T00:00:00`).toISOString()
+        name: activeFilters.name,
+        venue: activeFilters.venue,
+        category: activeFilters.category,
+        min_price: activeFilters.min_price,
+        max_price: activeFilters.max_price,
+        start_date: activeFilters.start_date
+          ? new Date(`${activeFilters.start_date}T00:00:00`).toISOString()
           : "",
-        end_date: filters.end_date
-          ? new Date(`${filters.end_date}T23:59:59`).toISOString()
+        end_date: activeFilters.end_date
+          ? new Date(`${activeFilters.end_date}T23:59:59`).toISOString()
           : "",
       };
       const data = await searchEvents(query);
@@ -66,17 +63,47 @@ export default function EventsDashboardPage() {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    loadAllUpcoming();
+  }, [loadAllUpcoming]);
+
+  useEffect(() => {
+    function handleFocus() {
+      if (hasActiveFilters) {
+        runSearch(filters);
+      } else {
+        loadAllUpcoming();
+      }
+    }
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [filters, hasActiveFilters, loadAllUpcoming, runSearch]);
+
+  function handleSearch() {
+    setHasActiveFilters(true);
+    runSearch(filters);
   }
 
   function handleReset() {
     setFilters(EMPTY_FILTERS);
+    setHasActiveFilters(false);
     loadAllUpcoming();
+  }
+
+  function handleRefresh() {
+    if (hasActiveFilters) {
+      runSearch(filters);
+    } else {
+      loadAllUpcoming();
+    }
   }
 
   function handleBooked(booking) {
     setSelectedEvent(null);
     setBookingBanner(booking);
-    loadAllUpcoming();
+    handleRefresh();
   }
 
   return (
@@ -90,13 +117,21 @@ export default function EventsDashboardPage() {
               Live Events Across India
             </span>
             <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Discover Upcoming Concerts, Sports & Shows
+              Discover Upcoming Concerts, Sports &amp; Shows
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-indigo-100">
-              Choose multiple seating sections, view real-time INR (₹) pricing, and pay securely
-              with Razorpay Test-Mode checkout.
+              Choose multiple seating sections, view real-time ticket availability, and complete your
+              booking in seconds.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </button>
         </div>
       </div>
 

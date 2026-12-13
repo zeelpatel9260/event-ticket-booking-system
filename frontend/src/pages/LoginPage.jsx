@@ -34,7 +34,7 @@ export default function LoginPage() {
           </div>
           <h1 className="mt-4 text-2xl font-bold text-slate-900">Welcome back</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in to book concerts, sports & events in INR (₹)
+            Sign in to explore and book concerts, sports &amp; live events
           </p>
         </div>
 

@@ -30,3 +30,20 @@ export function cancelAllEventBookings(eventId, reason = "event_cancelled_by_adm
     body: { reason },
   });
 }
+
+export function fetchEventBookings(eventId) {
+  return apiRequest(`/api/events/${eventId}/bookings`);
+}
+
+export function previewEventBookingRefund(eventId, bookingId, params) {
+  return apiRequest(`/api/events/${eventId}/bookings/${bookingId}/refund-preview`, {
+    params,
+  });
+}
+
+export function adminCancelEventBookingRefund(eventId, bookingId, payload) {
+  return apiRequest(`/api/events/${eventId}/bookings/${bookingId}/cancel-refund`, {
+    method: "POST",
+    body: payload,
+  });
+}

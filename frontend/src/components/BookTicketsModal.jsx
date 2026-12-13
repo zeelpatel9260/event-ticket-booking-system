@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { CreditCard, Minus, Plus, ShieldCheck, X } from "lucide-react";
+import { CreditCard, Minus, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { createRazorpayOrder, verifyRazorpayPaymentAndBook } from "../api/payments";
 import { useAuth } from "../context/AuthContext";
 import { formatDateTimeIST, formatINR } from "../utils/currency";
+import { formatPolicyLines } from "../utils/policy";
 import { openRazorpayCheckout } from "../utils/razorpay";
 
 export default function BookTicketsModal({ event, onClose, onBooked }) {
@@ -15,8 +16,14 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
     }
     return initial;
   });
+  const [acceptedPolicy, setAcceptedPolicy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  const policyLines = useMemo(
+    () => formatPolicyLines(event?.cancellation_policy),
+    [event?.cancellation_policy]
+  );
 
   const selectedItems = useMemo(() => {
     return sections
@@ -45,6 +52,10 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
       setError("Please select at least 1 ticket from a seating section.");
       return;
     }
+    if (!acceptedPolicy) {
+      setError("Please confirm the cancellation & refund policy before proceeding to payment.");
+      return;
+    }
 
     setSubmitting(true);
     setError("");
@@ -52,6 +63,7 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
     try {
       const order = await createRazorpayOrder({
         event_id: event.id,
+        accepted_cancellation_policy: acceptedPolicy,
         items: selectedItems.map((item) => ({
           section_id: item.section.id,
           tickets: item.tickets,
@@ -99,7 +111,7 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
 
         <div className="mt-4 space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Select Seating Sections & Ticket Quantities (INR)
+            Select Seating Sections &amp; Ticket Quantities
           </p>
 
           {sections.map((sec) => {
@@ -115,7 +127,7 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
                     : "border-slate-200 bg-white"
                 }`}
               >
-                <div>
+                <div className="max-w-md">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-900">{sec.name}</span>
                     {soldOut ? (
@@ -128,8 +140,12 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
                       </span>
                     )}
                   </div>
+                  {sec.description && (
+                    <p className="mt-0.5 text-xs text-slate-500">{sec.description}</p>
+                  )}
                   <p className="mt-0.5 text-sm font-bold text-indigo-700">
-                    {formatINR(sec.ticket_price)} <span className="font-normal text-slate-500">/ ticket</span>
+                    {formatINR(sec.ticket_price)}{" "}
+                    <span className="font-normal text-slate-500">/ ticket</span>
                   </p>
                 </div>
 
@@ -183,6 +199,34 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
           </div>
         </div>
 
+        {/* Cancellation Policy Disclosure & Confirmation */}
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-amber-900">
+            <ShieldAlert className="h-4 w-4 text-amber-700" />
+            Cancellation &amp; Refund Policy
+          </div>
+          <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-900/90">
+            {policyLines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+          <label className="mt-3 flex cursor-pointer items-start gap-2 border-t border-amber-200/80 pt-2.5 text-xs font-medium text-slate-800">
+            <input
+              type="checkbox"
+              checked={acceptedPolicy}
+              onChange={(e) => {
+                setAcceptedPolicy(e.target.checked);
+                setError("");
+              }}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
+            />
+            <span>
+              I have reviewed and agree to the event&apos;s cancellation and refund policy before
+              completing payment.
+            </span>
+          </label>
+        </div>
+
         {error && (
           <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
             {error}
@@ -192,7 +236,7 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <p className="flex items-center gap-1.5 text-xs text-slate-500">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            Secured by Razorpay Test-Mode Gateway (INR)
+            Instant confirmation &amp; secure online checkout
           </p>
           <div className="flex gap-2.5">
             <button
@@ -205,12 +249,12 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
             </button>
             <button
               type="button"
-              disabled={totalTickets < 1 || submitting}
+              disabled={totalTickets < 1 || !acceptedPolicy || submitting}
               onClick={handleCheckout}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <CreditCard className="h-4 w-4" />
-              {submitting ? "Opening Razorpay..." : `Pay ${formatINR(totalAmount)}`}
+              {submitting ? "Processing Payment..." : `Pay ${formatINR(totalAmount)}`}
             </button>
           </div>
         </div>
