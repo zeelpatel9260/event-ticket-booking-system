@@ -74,6 +74,7 @@ class BookingEventSummary(BaseModel):
     category: str
     event_datetime: datetime
     currency: str
+    is_booking_paused: bool = False
     cancellation_policy: dict[str, Any] | None = None
 
 

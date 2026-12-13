@@ -108,6 +108,7 @@ class EventService:
         min_price: Decimal | None = None,
         max_price: Decimal | None = None,
         include_past: bool = False,
+        include_deleted: bool = False,
     ) -> list[Event]:
         return EventRepository.search(
             db,
@@ -120,6 +121,7 @@ class EventService:
             min_price=min_price,
             max_price=max_price,
             include_past=include_past,
+            include_deleted=include_deleted,
         )
 
     @staticmethod
@@ -271,3 +273,15 @@ class EventService:
             sec.deleted_at = now
         event.deleted_at = now
         db.commit()
+
+    @staticmethod
+    def set_booking_paused(db: Session, event_id: uuid.UUID, paused: bool) -> Event:
+        event = EventRepository.get_by_id(db, event_id, for_update=True)
+        if event is None:
+            raise NotFoundError("Event not found.")
+        event.is_booking_paused = paused
+        db.commit()
+        db.expire_all()
+        refreshed = EventRepository.get_by_id(db, event.id)
+        assert refreshed is not None
+        return refreshed

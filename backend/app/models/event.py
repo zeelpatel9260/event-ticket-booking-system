@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -56,6 +57,9 @@ class Event(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     )
     ticket_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     seats_available: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_booking_paused: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     cancellation_policy: Mapped[dict[str, Any]] = mapped_column(
         JSONB,
         nullable=False,

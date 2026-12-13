@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_payment_gateway, require_admin
+from app.core.exceptions import ForbiddenError
 from app.db.session import get_db
 from app.models.booking import Booking
 from app.models.event import Event
@@ -39,7 +40,10 @@ def search_events(
     min_price: Annotated[Decimal | None, Query(ge=Decimal("0"))] = None,
     max_price: Annotated[Decimal | None, Query(ge=Decimal("0"))] = None,
     include_past: Annotated[bool, Query()] = False,
+    include_deleted: Annotated[bool, Query()] = False,
 ) -> list[Event]:
+    if include_deleted and _current_user.role != "admin":
+        raise ForbiddenError("Admin privileges are required to view deleted events.")
     return EventService.search_events(
         db,
         name=name,
@@ -50,6 +54,7 @@ def search_events(
         min_price=min_price,
         max_price=max_price,
         include_past=include_past,
+        include_deleted=include_deleted,
     )
 
 
@@ -162,6 +167,24 @@ def admin_cancel_event_booking_refund(
         payload=payload,
         gateway=gateway,
     )
+
+
+@router.post("/{event_id}/pause-booking", response_model=EventOut)
+def pause_booking(
+    event_id: uuid.UUID,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Event:
+    return EventService.set_booking_paused(db, event_id, paused=True)
+
+
+@router.post("/{event_id}/resume-booking", response_model=EventOut)
+def resume_booking(
+    event_id: uuid.UUID,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Event:
+    return EventService.set_booking_paused(db, event_id, paused=False)
 
 
 @router.delete("/{event_id}")

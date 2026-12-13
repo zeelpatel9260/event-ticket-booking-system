@@ -18,12 +18,11 @@ class EventRepository:
         event_id: uuid.UUID,
         *,
         for_update: bool = False,
+        include_deleted: bool = False,
     ) -> Event | None:
-        stmt = (
-            select(Event)
-            .where(Event.id == event_id, Event.deleted_at.is_(None))
-            .options(selectinload(Event.sections))
-        )
+        stmt = select(Event).where(Event.id == event_id).options(selectinload(Event.sections))
+        if not include_deleted:
+            stmt = stmt.where(Event.deleted_at.is_(None))
         if for_update:
             stmt = stmt.with_for_update()
         return db.scalar(stmt)
@@ -55,8 +54,11 @@ class EventRepository:
         min_price: Decimal | None = None,
         max_price: Decimal | None = None,
         include_past: bool = False,
+        include_deleted: bool = False,
     ) -> list[Event]:
-        stmt = select(Event).where(Event.deleted_at.is_(None)).options(selectinload(Event.sections))
+        stmt = select(Event).options(selectinload(Event.sections))
+        if not include_deleted:
+            stmt = stmt.where(Event.deleted_at.is_(None))
 
         if not include_past:
             stmt = stmt.where(Event.event_datetime > now)

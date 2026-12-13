@@ -129,6 +129,8 @@ def _ensure_upcoming_and_seats(
     resolved_items: list[tuple[EventSection, int]],
     now: datetime,
 ) -> None:
+    if event.is_booking_paused:
+        raise ConflictError("Bookings are currently paused for this event.")
     if event.event_datetime <= now:
         raise ValidationError("Cannot book tickets for an event that has already started.")
     for sec, qty in resolved_items:
@@ -449,7 +451,7 @@ class BookingService:
 
     @staticmethod
     def list_event_bookings_for_admin(db: Session, event_id: uuid.UUID) -> list[Booking]:
-        event = EventRepository.get_by_id(db, event_id)
+        event = EventRepository.get_by_id(db, event_id, include_deleted=True)
         if event is None:
             raise NotFoundError("Event not found.")
         return BookingRepository.list_all_for_event(db, event.id)

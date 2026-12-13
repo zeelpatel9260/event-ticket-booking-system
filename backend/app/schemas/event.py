@@ -168,6 +168,8 @@ class EventOut(BaseModel):
     currency: str
     ticket_price: Decimal
     seats_available: int
+    is_booking_paused: bool = False
+    deleted_at: datetime | None = None
     cancellation_policy: CancellationPolicySchema = Field(
         default_factory=lambda: CancellationPolicySchema(**default_cancellation_policy())
     )
