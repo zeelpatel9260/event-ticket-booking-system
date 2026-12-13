@@ -19,7 +19,7 @@ from app.models.user import User
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.payment_repository import PaymentRepository
-from app.schemas.booking import BookingItemRequest, BookTicketsRequest
+from app.schemas.booking import BookingItemRequest, BookTicketsRequest, BulkCancelResponse
 from app.schemas.payment import (
     CreateOrderRequest,
     CreateOrderResponse,
@@ -422,3 +422,57 @@ class BookingService:
         refreshed = BookingRepository.get_by_id(db, booking.id)
         assert refreshed is not None
         return refreshed
+
+    @staticmethod
+    def cancel_all_bookings_for_event(
+        db: Session,
+        event_id: uuid.UUID,
+        reason: str,
+        gateway: PaymentGateway,
+    ) -> BulkCancelResponse:
+        event = EventRepository.get_by_id(db, event_id, for_update=True)
+        if event is None:
+            raise NotFoundError("Event not found.")
+
+        sections = EventRepository.get_active_sections_for_event(db, event.id, for_update=True)
+        sections_by_id = {sec.id: sec for sec in sections}
+        confirmed = BookingRepository.list_confirmed_for_event(db, event.id, for_update=True)
+
+        now = datetime.now(UTC)
+        cancelled_count = 0
+        tickets_restored = 0
+        refunds_initiated_count = 0
+        total_refund_amount = Decimal("0.00")
+
+        for booking in confirmed:
+            payment = (
+                PaymentRepository.get_by_id(db, booking.payment_id, for_update=True)
+                if booking.payment_id is not None
+                else None
+            )
+            had_captured_payment = bool(payment is not None and payment.razorpay_payment_id)
+
+            _apply_cancellation_and_refund(
+                booking=booking,
+                event=event,
+                sections_by_id=sections_by_id,
+                payment=payment,
+                reason=reason,
+                gateway=gateway,
+                now=now,
+            )
+            cancelled_count += 1
+            tickets_restored += booking.tickets
+            total_refund_amount += booking.total_price
+            if had_captured_payment:
+                refunds_initiated_count += 1
+
+        db.commit()
+        return BulkCancelResponse(
+            event_id=event.id,
+            cancelled_count=cancelled_count,
+            tickets_restored=tickets_restored,
+            refunds_initiated_count=refunds_initiated_count,
+            total_refund_amount=total_refund_amount,
+            currency="INR",
+        )

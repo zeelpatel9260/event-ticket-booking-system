@@ -111,3 +111,12 @@ class EventRepository:
             )
         )
         return int(db.scalar(stmt) or 0)
+
+    @staticmethod
+    def count_confirmed_bookings_for_event(db: Session, event_id: uuid.UUID) -> int:
+        stmt = select(func.count(Booking.id)).where(
+            Booking.event_id == event_id,
+            Booking.deleted_at.is_(None),
+            Booking.status == "confirmed",
+        )
+        return int(db.scalar(stmt) or 0)

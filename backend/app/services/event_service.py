@@ -223,3 +223,24 @@ class EventService:
         refreshed = EventRepository.get_by_id(db, event.id)
         assert refreshed is not None
         return refreshed
+
+    @staticmethod
+    def soft_delete_event(db: Session, event_id: uuid.UUID) -> None:
+        event = EventRepository.get_by_id(db, event_id, for_update=True)
+        if event is None:
+            raise NotFoundError("Event not found.")
+
+        if EventRepository.count_confirmed_bookings_for_event(db, event.id) > 0:
+            raise ConflictError(
+                "Cannot delete event with active bookings. "
+                "Please cancel all bookings for this event first."
+            )
+
+        now = datetime.now(UTC)
+        active_sections = EventRepository.get_active_sections_for_event(
+            db, event.id, for_update=True
+        )
+        for sec in active_sections:
+            sec.deleted_at = now
+        event.deleted_at = now
+        db.commit()

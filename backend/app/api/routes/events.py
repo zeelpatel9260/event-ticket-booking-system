@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_payment_gateway, require_admin
@@ -11,7 +11,12 @@ from app.db.session import get_db
 from app.models.booking import Booking
 from app.models.event import Event
 from app.models.user import User
-from app.schemas.booking import BookingOut, BookTicketsRequest
+from app.schemas.booking import (
+    BookingOut,
+    BookTicketsRequest,
+    BulkCancelRequest,
+    BulkCancelResponse,
+)
 from app.schemas.event import AddSeatsRequest, EventCreate, EventOut, EventUpdate
 from app.services.booking_service import BookingService
 from app.services.event_service import EventService
@@ -92,3 +97,25 @@ def book_event(
     gateway: Annotated[PaymentGateway, Depends(get_payment_gateway)],
 ) -> Booking:
     return BookingService.book_event(db, current_user, event_id, payload, gateway)
+
+
+@router.post("/{event_id}/cancel-all-bookings", response_model=BulkCancelResponse)
+def cancel_all_bookings(
+    event_id: uuid.UUID,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    gateway: Annotated[PaymentGateway, Depends(get_payment_gateway)],
+    payload: Annotated[BulkCancelRequest | None, Body()] = None,
+) -> BulkCancelResponse:
+    reason = payload.reason if payload and payload.reason else "event_cancelled_by_admin"
+    return BookingService.cancel_all_bookings_for_event(db, event_id, reason, gateway)
+
+
+@router.delete("/{event_id}")
+def delete_event(
+    event_id: uuid.UUID,
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    EventService.soft_delete_event(db, event_id)
+    return {"message": "Event deleted", "id": str(event_id)}
