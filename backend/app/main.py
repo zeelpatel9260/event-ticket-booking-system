@@ -1,0 +1,35 @@
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.config import settings
+from app.core.exceptions import AppError
+
+
+def create_app() -> FastAPI:
+    """Application factory creating the FastAPI instance."""
+    application = FastAPI(
+        title=settings.APP_NAME,
+        version="0.1.0",
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @application.exception_handler(AppError)
+    def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    @application.get("/api/health", tags=["health"])
+    def health_check() -> dict[str, str]:
+        return {"status": "ok", "currency": settings.DEFAULT_CURRENCY}
+
+    return application
+
+
+app = create_app()
