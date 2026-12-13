@@ -118,7 +118,7 @@ def client(db_session):
    - Commit Red (failing test), Green (implementation passing test), and Refactor steps clearly so the Git history demonstrates authentic TDD.
    - Include the AI co-author trailer when AI assistance is used:
      ```text
-     Co-authored-by: Antigravity <AI@users.noreply.github.com>
+     Co-authored-by: Antigravity <antigravity@google.com>
      ```
 3. **Deliverables Checklist:**
    - Fresh Git repository with commits dated after receiving the assessment.

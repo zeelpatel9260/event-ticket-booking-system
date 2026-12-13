@@ -1,0 +1,42 @@
+[project]
+name = "event-ticket-booking-backend"
+version = "0.1.0"
+description = "Event Ticket Booking System FastAPI backend with Supabase PostgreSQL, multi-section INR pricing, and Razorpay Test Mode."
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.14.0",
+    "fastapi>=0.115.0",
+    "psycopg[binary]>=3.2.3",
+    "pwdlib[argon2]>=0.2.1",
+    "pydantic-settings>=2.6.0",
+    "pydantic[email]>=2.10.0",
+    "pyjwt>=2.10.0",
+    "python-dotenv>=1.0.1",
+    "razorpay>=1.4.2",
+    "sqlalchemy>=2.0.36",
+    "uvicorn[standard]>=0.32.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.0",
+    "pytest>=8.3.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra -q"
+markers = [
+    "integration: tests requiring a real PostgreSQL test database (TEST_DATABASE_URL)",
+    "concurrency: multi-connection row-locking tests",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
