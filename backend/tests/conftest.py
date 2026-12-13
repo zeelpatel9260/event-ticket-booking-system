@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -16,17 +18,18 @@ from app.services.payment_gateway import FakePaymentGateway
 def db_engine():
     """Session-scoped PostgreSQL engine bound exclusively to TEST_DATABASE_URL."""
     validate_test_database_isolation(settings.DATABASE_URL, settings.TEST_DATABASE_URL)
-    engine = build_engine(settings.normalized_test_database_url, use_null_pool=True)
+    # Reuse pooled TLS connections across tests for fast remote Supabase TDD runs.
+    engine = build_engine(settings.normalized_test_database_url, use_null_pool=False)
 
     with engine.begin() as conn:
         conn.execute(text("SELECT 1"))
 
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    if os.getenv("RESET_TEST_DB") == "1":
+        Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine, checkfirst=True)
     try:
         yield engine
     finally:
-        Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
 
