@@ -6,12 +6,16 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin
+from app.api.deps import get_current_user, get_payment_gateway, require_admin
 from app.db.session import get_db
+from app.models.booking import Booking
 from app.models.event import Event
 from app.models.user import User
+from app.schemas.booking import BookingOut, BookTicketsRequest
 from app.schemas.event import AddSeatsRequest, EventCreate, EventOut, EventUpdate
+from app.services.booking_service import BookingService
 from app.services.event_service import EventService
+from app.services.payment_gateway import PaymentGateway
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -77,3 +81,14 @@ def add_seats(
     db: Annotated[Session, Depends(get_db)],
 ) -> Event:
     return EventService.add_seats(db, event_id, payload)
+
+
+@router.post("/{event_id}/book", response_model=BookingOut, status_code=status.HTTP_201_CREATED)
+def book_event(
+    event_id: uuid.UUID,
+    payload: BookTicketsRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    gateway: Annotated[PaymentGateway, Depends(get_payment_gateway)],
+) -> Booking:
+    return BookingService.book_event(db, current_user, event_id, payload, gateway)
