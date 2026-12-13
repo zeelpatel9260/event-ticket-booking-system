@@ -1,7 +1,4 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(
-  /\/$/,
-  ""
-);
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 const TOKEN_KEY = "ticketverse_token";
 
@@ -25,7 +22,7 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest(path, { method = "GET", body, params } = {}) {
-  const url = new URL(`${API_BASE_URL}${path}`);
+  const url = new URL(`${API_BASE_URL}${path}`, window.location.origin);
   if (params) {
     Object.entries(params).forEach(([key, val]) => {
       if (val !== undefined && val !== null && val !== "") {

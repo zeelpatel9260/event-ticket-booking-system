@@ -1,3 +1,4 @@
+import os
 from collections.abc import Generator
 
 from sqlalchemy import Engine, create_engine
@@ -29,7 +30,7 @@ def build_engine(database_url: str, use_null_pool: bool = False) -> Engine:
 
 engine = build_engine(
     settings.normalized_database_url,
-    use_null_pool=settings.DB_USE_NULL_POOL,
+    use_null_pool=settings.DB_USE_NULL_POOL or bool(os.getenv("VERCEL")),
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 

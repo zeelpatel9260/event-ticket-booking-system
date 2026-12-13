@@ -34,6 +34,19 @@ def test_settings_parses_cors_origins_and_enforces_inr():
     assert settings.normalized_test_database_url.startswith("postgresql+psycopg://")
 
 
+def test_settings_appends_vercel_origins_when_present(monkeypatch):
+    monkeypatch.setenv("VERCEL_URL", "event-app-preview.vercel.app")
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "event-app.vercel.app")
+    settings = Settings(
+        DATABASE_URL="postgresql://u:p@dev:6543/postgres",
+        TEST_DATABASE_URL="postgresql://u:p@test:6543/postgres",
+        CORS_ORIGINS="http://localhost:5173",
+        JWT_SECRET_KEY="super-secret-test-key-at-least-32-chars",
+    )
+    assert "https://event-app-preview.vercel.app" in settings.cors_origins_list
+    assert "https://event-app.vercel.app" in settings.cors_origins_list
+
+
 def test_validate_test_database_isolation_rejects_same_url():
     with pytest.raises(ValueError, match="must not match"):
         validate_test_database_isolation(
