@@ -249,12 +249,21 @@ export default function BookTicketsModal({ event, onClose, onBooked }) {
             </button>
             <button
               type="button"
-              disabled={totalTickets < 1 || !acceptedPolicy || submitting}
+              disabled={
+                Boolean(event.is_booking_paused) ||
+                totalTickets < 1 ||
+                !acceptedPolicy ||
+                submitting
+              }
               onClick={handleCheckout}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <CreditCard className="h-4 w-4" />
-              {submitting ? "Processing Payment..." : `Pay ${formatINR(totalAmount)}`}
+              {event.is_booking_paused
+                ? "Bookings Paused"
+                : submitting
+                  ? "Processing Payment..."
+                  : `Pay ${formatINR(totalAmount)}`}
             </button>
           </div>
         </div>

@@ -13,8 +13,8 @@
 
 **Results:**
 - **Ruff Lint:** `All checks passed!`
-- **Pytest:** `38 passed in 496.80s (0:08:16)` (0 warnings, 0 skipped)
-- **Overall Coverage:** `92%` (`1307` statements, `102` missed)
+- **Pytest:** `40 passed in 605.65s (0:10:05)` (0 warnings, 0 skipped)
+- **Overall Coverage:** `92%` (`1337` statements, `103` missed)
 
 | Test Suite | Scope | Result |
 |---|---|---|
@@ -28,7 +28,8 @@
 | `tests/integration/test_bookings_and_payments.py` | Razorpay `create-order` & `verify-and-book`, price snapshot immutability, signature/replay/ownership guards, `402` payment guard vs PDF mode, user cancel + Razorpay refund + seat restoration | `5 passed` |
 | `tests/integration/test_cancellation_policies.py` | Per-event tiered & no-refund policies, booking policy acceptance, snapshot immutability, refund preview, user tiered/0% cancels, Admin event bookings view & full/policy/custom-time refund processing | `4 passed` |
 | `tests/integration/test_admin_bulk_cancel_and_soft_delete.py` | `409` delete guard with active bookings, single-click `cancel-all-bookings` + idempotent Razorpay refunds, soft delete (`deleted_at`) | `2 passed` |
+| `tests/integration/test_pause_and_admin_deleted_events.py` | Admin visibility of soft-deleted events & historical bookings, non-admin `403`, booking pause/resume enforcement & cancellation compatibility | `2 passed` |
 
 **Frontend Production Build:**
 - Command: `npm run build` (`vite v6.4.6` in `frontend/`)
-- Result: `✓ built in 9.77s` (`dist/index.html`, `dist/assets/index-DBlMSkbB.css`, `dist/assets/index-Bh9ORC5b.js`)
+- Result: `✓ built in 6.18s` (`dist/index.html`, `dist/assets/index-Ck7AWYIb.css`, `dist/assets/index-C4upoknj.js`)

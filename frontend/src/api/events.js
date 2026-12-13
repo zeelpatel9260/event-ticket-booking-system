@@ -47,3 +47,11 @@ export function adminCancelEventBookingRefund(eventId, bookingId, payload) {
     body: payload,
   });
 }
+
+export function pauseEventBooking(eventId) {
+  return apiRequest(`/api/events/${eventId}/pause-booking`, { method: "POST" });
+}
+
+export function resumeEventBooking(eventId) {
+  return apiRequest(`/api/events/${eventId}/resume-booking`, { method: "POST" });
+}

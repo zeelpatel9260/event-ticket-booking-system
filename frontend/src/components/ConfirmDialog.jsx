@@ -15,14 +15,25 @@ export default function ConfirmDialog({
   const btnStyle =
     confirmVariant === "danger"
       ? "bg-rose-600 hover:bg-rose-700 text-white"
-      : "bg-amber-600 hover:bg-amber-700 text-white";
+      : confirmVariant === "success"
+        ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+        : "bg-amber-600 hover:bg-amber-700 text-white";
+
+  const iconStyle =
+    confirmVariant === "danger"
+      ? "bg-rose-100 text-rose-600"
+      : confirmVariant === "success"
+        ? "bg-emerald-100 text-emerald-600"
+        : "bg-amber-100 text-amber-600";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${iconStyle}`}
+            >
               <AlertTriangle className="h-5 w-5" />
             </div>
             <h3 className="text-lg font-semibold text-slate-900">{title}</h3>

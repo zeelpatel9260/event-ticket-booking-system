@@ -12,7 +12,8 @@ const CATEGORY_COLORS = {
 export default function EventCard({ event, onBook }) {
   const hasStarted = new Date(event.event_datetime) <= new Date();
   const isSoldOut = event.seats_available <= 0;
-  const isDisabled = hasStarted || isSoldOut;
+  const isPaused = Boolean(event.is_booking_paused);
+  const isDisabled = hasStarted || isSoldOut || isPaused;
 
   const badgeClass =
     CATEGORY_COLORS[event.category?.toLowerCase()] || "bg-slate-100 text-slate-700";
@@ -95,6 +96,10 @@ export default function EventCard({ event, onBook }) {
               <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
                 Started
               </span>
+            ) : isPaused ? (
+              <span className="inline-block rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                Bookings Paused
+              </span>
             ) : (
               <p className="text-sm font-semibold text-emerald-700">
                 {event.seats_available} seats left
@@ -110,7 +115,13 @@ export default function EventCard({ event, onBook }) {
           className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
         >
           <Ticket className="h-4 w-4" />
-          {isSoldOut ? "Sold Out" : hasStarted ? "Event Started" : "Book Tickets"}
+          {isSoldOut
+            ? "Sold Out"
+            : hasStarted
+              ? "Event Started"
+              : isPaused
+                ? "Bookings Paused"
+                : "Book Tickets"}
         </button>
       </div>
     </div>
